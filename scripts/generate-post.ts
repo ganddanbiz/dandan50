@@ -10,6 +10,7 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import { withCodexWriter } from "./writer";
+import { planQueries, pickImage } from "./images";
 import { neon } from "@neondatabase/serverless";
 import { allTopics, Topic } from "../src/lib/topics";
 import * as dotenv from "dotenv";
@@ -395,11 +396,27 @@ async function main() {
     const content = cleanHtml(rawContent);
     writeLog(`✍️  생성 완료 (${content.length}자)`);
 
-    writeLog("🖼️  Unsplash 이미지 가져오는 중...");
+    writeLog("🖼️  이미지 가져오는 중...");
     const usedIds = await getUsedImageIds();
-    const allImages = await fetchUnsplashImages(topic.category, 3, usedIds, topic.sub);
-    const thumbnail = allImages[0] ?? null;
-    const inlineImages = allImages.slice(1, 3);
+    // 2026-11-30: 글에 맞는 사진만 (scripts/images.ts — ChatGPT가 검색어를 정하고 사진을 직접 본다).
+    // 사진은 1번째 소제목 구간과 3번째 소제목 구간에 들어간다(injectContent). 맞는 게 없으면 예전 카테고리 사진(검사 없음)으로 채워 발행이 멈추지 않게 한다.
+    const headings = [...content.matchAll(/<h2[^>]*>([\s\S]*?)<\/h2>/g)].map((m) => m[1].replace(/<[^>]+>/g, "").trim());
+    const slotHeads = [headings[0], headings[2]].filter(Boolean) as string[];
+    const fallbackQuery = (topic.sub && SUB_QUERIES[topic.sub]?.[0]) || CATEGORY_QUERY[topic.category] || "healthy lifestyle";
+    const q = planQueries(topic.title, slotHeads, fallbackQuery);
+    writeLog(`🔎 사진 검색어: 대표 "${q.thumb}" · ${q.sections.map((x) => `"${x}"`).join(", ")}`);
+    let thumbnail: UnsplashResult | null = await pickImage(q.thumb, `글 제목: 「${topic.title}」 (대표 이미지)`, usedIds, writeLog);
+    const inlineImages: UnsplashResult[] = [];
+    for (let i = 0; i < slotHeads.length; i++) {
+      const img = await pickImage(q.sections[i], `글 제목: 「${topic.title}」\n이 칸의 소제목: 「${slotHeads[i]}」`, usedIds, writeLog);
+      if (img) inlineImages.push(img);
+    }
+    if (!thumbnail || inlineImages.length < slotHeads.length) {
+      const old = await fetchUnsplashImages(topic.category, 3, usedIds, topic.sub);
+      if (!thumbnail) thumbnail = old.shift() ?? null;
+      while (inlineImages.length < slotHeads.length && old.length) inlineImages.push(old.shift()!);
+      writeLog("⚠️  맞는 사진이 부족해 일부 칸을 카테고리 사진(검사 없음)으로 채움");
+    }
 
     const finalContent = injectContent(content, inlineImages, topic.category);
     if (thumbnail) writeLog(`🖼️  썸네일: ${thumbnail.url}`);

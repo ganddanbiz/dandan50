@@ -10,7 +10,7 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import { withCodexWriter } from "./writer";
-import { planQueries, pickImage } from "./images";
+import { planQueries, pickImage, useSharedImages } from "./images";
 import { neon } from "@neondatabase/serverless";
 import { allTopics, Topic } from "../src/lib/topics";
 import * as dotenv from "dotenv";
@@ -398,8 +398,9 @@ async function main() {
 
     writeLog("🖼️  이미지 가져오는 중...");
     const usedIds = await getUsedImageIds();
+    useSharedImages("dandan50", topic.slug, (text, params) => sql(text, params) as Promise<any[]>);
     // 2026-11-30: 글에 맞는 사진만 (scripts/images.ts — ChatGPT가 검색어를 정하고 사진을 직접 본다).
-    // 사진은 1번째 소제목 구간과 3번째 소제목 구간에 들어간다(injectContent). 맞는 게 없으면 예전 카테고리 사진(검사 없음)으로 채워 발행이 멈추지 않게 한다.
+    // 사진은 1번째 소제목 구간과 3번째 소제목 구간에 들어간다(injectContent). 맞는 게 없으면 그 칸은 비운다(12-05부터 검사 안 된 카테고리 사진은 쓰지 않음).
     const headings = [...content.matchAll(/<h2[^>]*>([\s\S]*?)<\/h2>/g)].map((m) => m[1].replace(/<[^>]+>/g, "").trim());
     const slotHeads = [headings[0], headings[2]].filter(Boolean) as string[];
     const fallbackQuery = (topic.sub && SUB_QUERIES[topic.sub]?.[0]) || CATEGORY_QUERY[topic.category] || "healthy lifestyle";
@@ -411,12 +412,7 @@ async function main() {
       const img = await pickImage(q.sections[i], `글 제목: 「${topic.title}」\n이 칸의 소제목: 「${slotHeads[i]}」`, usedIds, writeLog);
       if (img) inlineImages.push(img);
     }
-    if (!thumbnail || inlineImages.length < slotHeads.length) {
-      const old = await fetchUnsplashImages(topic.category, 3, usedIds, topic.sub);
-      if (!thumbnail) thumbnail = old.shift() ?? null;
-      while (inlineImages.length < slotHeads.length && old.length) inlineImages.push(old.shift()!);
-      writeLog("⚠️  맞는 사진이 부족해 일부 칸을 카테고리 사진(검사 없음)으로 채움");
-    }
+    // 2026-12-05: 맞는 사진이 없는 칸을 검사 안 된 카테고리 사진으로 채우지 않는다(사진 규칙). 사진이 모자라면 아래에서 발행을 미루고 다음 실행 때 다시 찾는다.
 
     const finalContent = injectContent(content, inlineImages, topic.category);
     if (thumbnail) writeLog(`🖼️  썸네일: ${thumbnail.url}`);

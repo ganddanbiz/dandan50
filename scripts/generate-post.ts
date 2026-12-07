@@ -194,7 +194,7 @@ function injectContent(html: string, images: UnsplashResult[], category: string)
 function buildImgFigure(img: UnsplashResult): string {
   return [
     `<figure style="margin:1.75em 0;position:relative;display:block;">`,
-    `<img src="${img.url}" alt="관련 이미지" loading="lazy"`,
+    `<img src="${img.url}" alt="${String((img as any).alt || "관련 이미지").replace(/"/g, "&quot;")}" loading="lazy"`,
     ` style="width:100%;max-height:400px;object-fit:cover;border-radius:10px;border:1px solid var(--border);display:block;" />`,
     `<figcaption style="position:absolute;bottom:8px;right:10px;font-size:0.65rem;`,
     `color:rgba(255,255,255,0.85);background:rgba(0,0,0,0.45);`,

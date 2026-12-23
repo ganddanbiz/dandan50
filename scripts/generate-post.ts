@@ -398,7 +398,7 @@ async function main() {
 
     writeLog("🖼️  이미지 가져오는 중...");
     const usedIds = await getUsedImageIds();
-    useSharedImages("dandan50", topic.slug, (text, params) => sql(text, params) as Promise<any[]>);
+    useSharedImages("dandan50", topic.slug, (text, params) => sql(text, params) as Promise<any[]>, topic.title);
     // 2026-11-30: 글에 맞는 사진만 (scripts/images.ts — ChatGPT가 검색어를 정하고 사진을 직접 본다).
     // 사진은 1번째 소제목 구간과 3번째 소제목 구간에 들어간다(injectContent). 맞는 게 없으면 그 칸은 비운다(12-05부터 검사 안 된 카테고리 사진은 쓰지 않음).
     const headings = [...content.matchAll(/<h2[^>]*>([\s\S]*?)<\/h2>/g)].map((m) => m[1].replace(/<[^>]+>/g, "").trim());
